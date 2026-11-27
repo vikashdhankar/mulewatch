@@ -51,11 +51,12 @@ Check what you have:
 
 ```bash
 cd backend
-../.venv/bin/python -m watcher replay ../research/store/raw/telegram.jsonl --speed 50x --window-hours 12 --estimate
+../.venv/bin/python -m watcher replay ../research/store/raw/telegram.jsonl --speed 50x --window-hours 168 --estimate
 ```
 
 This prints the number of posts in the replay window and how long the replay takes. Choose
-`--window-hours` so the replay fits the slot, e.g. 10–15 minutes. Older posts are processed first as
+`--window-hours` so the replay fits the slot, e.g. 10–15 minutes. With the 27 Nov collection (4,785 posts
+from 21 channels), 12 hours holds only 6 posts; 168 hours (7 days) holds 103 posts and takes about 7 minutes. Older posts are processed first as
 **history**: they are scored and remembered, so "new identifier" and "posting burst" behave as they would
 live, but they raise no alerts.
 
@@ -91,7 +92,7 @@ projector, stay on the watcher page or open case pages with care.
 
 ```bash
 export MW_DATA_DIR="$PWD/backend/data/demo"
-./run.sh watcher --replay research/store/raw/telegram.jsonl --speed 50x --window-hours 12 --no-llm
+./run.sh watcher --replay research/store/raw/telegram.jsonl --speed 50x --window-hours 168 --no-llm
 ```
 
 - `--no-llm` skips the LLM second opinion. Leave it out only if the model server in
@@ -102,14 +103,15 @@ export MW_DATA_DIR="$PWD/backend/data/demo"
 
 **What to show**
 
-1. *Live alerts*: HIGH and MEDIUM cards arrive as the replay runs, with score, category, cue words and
-   score breakdown.
+1. *Live alerts*: cards arrive as the replay runs, with score, category, cue words and score breakdown. The
+   7-day window of the 27 Nov collection gives 19 MEDIUM cards (15 from USDT cash-dealer channels, 4 from a
+   job channel), no HIGH, and 84 LOW.
 2. The **district** filter (e.g. Jaipur), then the category filter (e.g. USDT P2P), then *Review queue*.
 3. **Confirm / False alarm / Needs info** on a card: the decision is stored with the reviewer and time.
 4. Click an identifier hash: the channels and posts that share it, and when it was first seen.
 5. *Posting bursts*: pick a channel; red bars are flagged posts, and the dashed lines are the usual rate
    and the burst threshold.
-6. Sign in as the **IO** account and click *Evidence PDF* on a HIGH card: the post, its SHA-256, the
+6. Sign in as the **IO** account and click *Evidence PDF* on a card: the post, its SHA-256, the
    t.me link and UTC times, and the BSA Sec. 63 certificate with fields to complete.
 
 ## After the demo
