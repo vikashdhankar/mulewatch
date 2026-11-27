@@ -214,3 +214,10 @@ def test_phone_is_optional_own_number_only_and_blocking_stops_reports():
     send(text="Another kit for sale, 20k, ATM + passbook, call +91 01148 25521")
     with SessionLocal() as s:
         assert s.query(Report).count() == before + 1
+
+
+def test_low_scoring_description_asks_for_the_post_itself():
+    tg = FakeTG()
+    reportbot.handle_update(upd(7000000505, "ATM for sale was there in @some_demo_channel please check the details"), tg)
+    reply = tg.sent[-1][1]
+    assert "MW-" in reply and "forward the post itself" in reply

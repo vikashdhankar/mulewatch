@@ -127,6 +127,11 @@ ADVICE = {
            "report. If someone asked for your OTP, PIN or card details, or you lost money, call <b>1930</b> now.\n"
            "खाता/कार्ड बेचने के संकेत नहीं मिले। अगर किसी ने OTP, PIN या कार्ड नंबर माँगा या पैसे कटे हैं, तो तुरंत 1930 पर कॉल करें।",
 }
+DESCRIBED_TIP = ("💡 If you saw this in a channel, group or chat, please <b>forward the post itself</b> or send a "
+                 "<b>screenshot</b> of it: I can check the actual ad much better than a description, and it is "
+                 "evidence for investigators.\n"
+                 "अगर यह किसी चैनल या ग्रुप में दिखा था, तो वही पोस्ट फ़ॉरवर्ड करें या उसका स्क्रीनशॉट भेजें।")
+
 HEAD = {"Critical": "🚨 <b>Very likely a scam</b>", "High": "⚠️ <b>Likely a scam</b>",
         "Medium": "🟡 <b>Suspicious</b>", "Low": "ℹ️ <b>No signs of account or card selling</b>"}
 
@@ -177,6 +182,8 @@ def verdict_text(p: Post, reports_count: int, already: bool) -> str:
         lines.append(f"🔗 Linked to {p.cluster_size - 1} other post{'s' if p.cluster_size > 2 else ''} "
                      "from the same seller network.")
     lines.append("\n" + ADVICE.get(p.risk_level, ""))
+    if p.risk_level == "Low" and not (p.image_path or "").strip():
+        lines.append("\n" + DESCRIBED_TIP)
     if p.risk_level != "Low":
         lines.append("\nLost money? Call <b>1930</b> · cybercrime.gov.in")
     return "\n".join(lines)

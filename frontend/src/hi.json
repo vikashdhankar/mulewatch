@@ -888,5 +888,6 @@
 "Reason (spam, abuse, illegal content…)": "कारण (स्पैम, दुर्व्यवहार, गैरकानूनी सामग्री…)",
 "Reason": "कारण",
 "Block": "ब्लॉक करें",
-"Block reporter": "रिपोर्टर को ब्लॉक करें"
+"Block reporter": "रिपोर्टर को ब्लॉक करें",
+"Citizen reports from the Telegram bot are always shown.": "टेलीग्राम बॉट से आई नागरिक रिपोर्ट हमेशा दिखाई जाती हैं।"
 }

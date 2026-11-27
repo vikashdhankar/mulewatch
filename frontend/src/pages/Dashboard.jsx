@@ -41,7 +41,8 @@ export default function Dashboard() {
     const byId = new Map(recent.map((p) => [p.id, p]));
     feed.forEach((p) => { if (!byId.has(p.id)) byId.set(p.id, p); });
     return [...byId.values()].sort((a, b) => b.id - a.id)
-      .filter((p) => !flaggedOnly || ["Critical", "High", "Medium"].includes(p.risk_level)).slice(0, 25);
+      // a citizen's report is always shown: someone took the trouble to report it, whatever its score
+      .filter((p) => !flaggedOnly || p.source === "citizen" || ["Critical", "High", "Medium"].includes(p.risk_level)).slice(0, 25);
   }, [recent, feed, flaggedOnly]);
 
   if (err) return <Empty title={t("Can't reach the MuleWatch API")}>{err}. {t("Start the backend with ./run.sh and reload.")}</Empty>;
@@ -71,7 +72,7 @@ export default function Dashboard() {
             <h2>{t("Live intercepts")}</h2>
             <label className="switch">
               <input type="checkbox" checked={flaggedOnly} onChange={(e) => setFlaggedOnly(e.target.checked)} />
-              <span>{t("Hide low risk")}</span>
+              <span title={t("Citizen reports from the Telegram bot are always shown.")}>{t("Hide low risk")}</span>
             </label>
           </div>
           <div className="feed">
