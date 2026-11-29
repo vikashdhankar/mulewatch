@@ -81,6 +81,8 @@ def test_parse_post_and_channel():
     assert not tgevidence.parse_post(GONE)["found"]
     ch = tgevidence.parse_channel(CHANNEL)
     assert ch["title"] == "USDT Seller & Exchange" and ch["subscribers"] == "46 subscribers" and ch["exists"]
+    assert tgevidence.parse_channel(CHANNEL.replace("https://cdn5.telesco.pe/file/profile.jpg",
+                                                    "data:image/svg+xml;base64,AA"))["photo_url"] == ""
     assert tgevidence.parse_post_url("https://t.me/usdtseller/42") == ("usdtseller", 42)
     assert tgevidence.parse_post_url("https://t.me/s/usdtseller/42") == ("usdtseller", 42)
     assert tgevidence.parse_post_url("https://t.me/usdtseller") is None

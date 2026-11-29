@@ -86,7 +86,9 @@ def parse_channel(page: str) -> dict:
         m = re.search(r'<meta property="og:%s" content="([^"]*)"' % prop, page)
         return _unescape(m.group(1)) if m else ""
     extra = re.search(r'tgme_page_extra">([^<]*)<', page)
-    return {"title": meta("title"), "description": meta("description"), "photo_url": meta("image"),
+    photo = meta("image")
+    return {"title": meta("title"), "description": meta("description"),
+            "photo_url": photo if photo.startswith("https://") else "",      # Telegram's placeholder is a data: URL
             "subscribers": _unescape(extra.group(1)) if extra else "",
             "exists": bool(re.search(r'tgme_page_title', page))}
 
@@ -126,7 +128,8 @@ def _screenshot(url: str, path) -> str:
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
             try:
-                page = browser.new_page(viewport={"width": 720, "height": 900}, device_scale_factor=2,
+                # a short viewport: the full-page shot is then as tall as the post itself, not a mostly blank page
+                page = browser.new_page(viewport={"width": 720, "height": 240}, device_scale_factor=2,
                                         user_agent=UA["User-Agent"])
                 page.goto(url, wait_until="networkidle", timeout=30000)
                 page.screenshot(path=str(path), full_page=True)
