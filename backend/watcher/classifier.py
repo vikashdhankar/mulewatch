@@ -5,9 +5,13 @@ Model choice, in order:
      set whose checkpoint exists in research/checkpoints/ (`python -m models.run ... --save-model`);
      TF-IDF+LR pickles and fine-tuned transformers are both read;
   2. otherwise TF-IDF + LR (research/models/tfidf_lr.py, research config) trained once and cached, on:
-     research gold labels joined with redacted posts, plus officers' decisions on watcher alerts; if that is
-     under MIN_REAL examples, a bootstrap set is added (research synthetic posts and the backend's template
-     corpus, weakly labelled by the discovery category lexicon). The bootstrap model is a stop-gap.
+     research gold labels joined with redacted posts, plus officers' decisions on watcher alerts. Repeated
+     copies of the same text count once. If that is under MIN_REAL examples, a bootstrap set is added (research
+     synthetic posts and the backend's template corpus, weakly labelled by the discovery category lexicon);
+     otherwise `classifier.bootstrap` decides: "all" template examples (they cover awareness posts and Hindi
+     task offers that the watched channels rarely show), "rare" (only categories with fewer than RARE_MIN real
+     examples) or "none". `python -m watcher evaluate` measures the choice on real posts, one held-out channel
+     at a time.
 Research models predict the research classes (common/labels.py); `classifier.class_map` turns them into
 watcher categories. Every text is redacted before it reaches a model or the LLM."""
 import json
@@ -22,6 +26,7 @@ from .config import CATEGORIES, FRAUD_CATEGORIES, path
 
 log = logging.getLogger("watcher.classifier")
 MIN_REAL = 200
+RARE_MIN = 50
 
 DESCRIPTIONS = {
     "payout_mule": "Recruits people or accounts to receive and pass on money: payout/pay-in, gaming or betting "
@@ -240,27 +245,64 @@ def bootstrap_examples(redactor, class_map: dict) -> list[tuple[str, str]]:
     return out
 
 
-def train_fallback(cfg: dict, redactor) -> SklearnModel:
+def text_key(text: str) -> str:
+    """Repeated posts (the same template with other numbers) map to one key."""
+    return re.sub(r"\d+", "0", re.sub(r"\s+", " ", (text or "").lower())).strip()
+
+
+def dedupe(examples: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """One example per distinct text, with its most common label: a channel that posts one rate card 500 times
+    must not outweigh 500 different posts."""
+    by: dict[str, tuple[str, Counter]] = {}
+    for t, lab in examples:
+        by.setdefault(text_key(t), (t, Counter()))[1][lab] += 1
+    return [(t, c.most_common(1)[0][0]) for t, c in by.values()]
+
+
+def training_set(real: list[tuple[str, str]], bootstrap, mode: str = "all") -> tuple[list, str]:
+    """Real labelled examples (deduplicated), plus bootstrap examples: all of them when there are fewer than
+    MIN_REAL real ones; else by `mode`: "all", "rare" (categories with fewer than RARE_MIN real examples) or
+    "none"."""
+    data = dedupe(real)
+    source = f"{len(data)} distinct labelled posts"
+    if len(data) < MIN_REAL:
+        boot = bootstrap()
+        return data + boot, source + f" + {len(boot)} bootstrap template posts (weak labels)"
+    if mode == "all":
+        boot = bootstrap()
+        return data + boot, source + f" + {len(boot)} template posts"
+    if mode == "rare":
+        have = Counter(lab for _, lab in data)
+        rare = {c for c in CATEGORIES if have[c] < RARE_MIN}
+        boot = [(t, lab) for t, lab in bootstrap() if lab in rare]
+        if boot:
+            source += f" + {len(boot)} template posts for {', '.join(sorted(rare))}"
+            data = data + boot
+    return data, source
+
+
+def fit_pipe(data: list[tuple[str, str]], research_dir: Path):
     import yaml
     from models.tfidf_lr import TfidfLR
+    params = yaml.safe_load((research_dir / "models/configs/tfidf_lr.yaml").read_text(encoding="utf-8"))["params"]
+    texts, labels = zip(*data)
+    return TfidfLR(params).fit(list(texts), list(labels)).pipe
+
+
+def train_fallback(cfg: dict, redactor) -> SklearnModel:
     research_dir = path(cfg["research_dir"])
     cmap = cfg["classifier"]["class_map"]
     real = _research_examples(research_dir, redactor, cmap)
-    data, source = list(real), f"{len(real)} labelled posts"
-    if len(real) < MIN_REAL:
-        boot = bootstrap_examples(redactor, cmap)
-        data += boot
-        source += f" + {len(boot)} bootstrap template posts (weak labels)"
-    params = yaml.safe_load((research_dir / "models/configs/tfidf_lr.yaml").read_text(encoding="utf-8"))["params"]
-    texts, labels = zip(*data)
-    m = TfidfLR(params).fit(list(texts), list(labels))
+    data, source = training_set(real, lambda: bootstrap_examples(redactor, cmap),
+                                cfg["classifier"].get("bootstrap", "all"))
+    pipe = fit_pipe(data, research_dir)
     name = f"tfidf_lr fallback ({source})"
     cache = path(cfg["classifier"]["fallback_cache"])
     cache.parent.mkdir(parents=True, exist_ok=True)
     with open(cache, "wb") as fh:
-        pickle.dump({"pipe": m.pipe, "name": name, "trained_at": time.time()}, fh)
+        pickle.dump({"pipe": pipe, "name": name, "trained_at": time.time()}, fh)
     log.info("trained %s", name)
-    return SklearnModel(m.pipe, {}, name, cfg["classifier"]["max_cues"])
+    return SklearnModel(pipe, {}, name, cfg["classifier"]["max_cues"])
 
 
 def load_model(cfg: dict, redactor, retrain: bool = False):

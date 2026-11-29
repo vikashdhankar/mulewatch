@@ -5,6 +5,7 @@
   replay FILE           replay collected posts (research/store/raw/telegram.jsonl) through the pipeline
                         --speed 50x  --push (also send Telegram alerts)  --limit N
   retrain               retrain the fallback TF-IDF + LR model (after new annotations or decisions)
+  evaluate              leave-one-channel-out evaluation on the labelled real posts (research/store)
   health                print the watcher's health as JSON
   export-feedback       write officers' decisions to research/store/annotations/watcher/ as labelled data
 """
@@ -58,6 +59,10 @@ def main(argv=None):
     rp.add_argument("--no-llm", action="store_true", help="no LLM second opinion (no model server needed)")
     rp.add_argument("--estimate", action="store_true", help="print post counts and running time; process nothing")
     sub.add_parser("retrain")
+    ev = sub.add_parser("evaluate")
+    ev.add_argument("--previous", default=None, help="a saved model file to compare with (default: the current one)")
+    ev.add_argument("--bootstrap", choices=["all", "rare", "none"], default=None,
+                    help="template examples to train with (default: classifier.bootstrap in the config)")
     sub.add_parser("health")
     ex = sub.add_parser("export-feedback")
     ex.add_argument("--out", default=None, help="default research/store/annotations/watcher")
@@ -103,6 +108,12 @@ def main(argv=None):
     elif args.cmd == "retrain":
         m = build(cfg, retrain=True).model
         print(m.name)
+    elif args.cmd == "evaluate":
+        from pii.redact import Redactor
+        from .evaluate import main as evaluate
+        if args.bootstrap:
+            cfg = config.merge(cfg, {"classifier": {"bootstrap": args.bootstrap}})
+        evaluate(cfg, Redactor(_salt()), args.previous)
     elif args.cmd == "health":
         from app import watcher_api
         from app.db import SessionLocal, init_db

@@ -45,6 +45,8 @@ classifier:
     crypto_investment_scam: null
   false_alarm_label: benign
   max_cues: 6
+  bootstrap: all              # template examples next to the real labelled posts: all | rare (categories with
+                              # < 50 real posts) | none. Compare with: python -m watcher evaluate --bootstrap rare
 
 llm:
   enabled: true               # second opinion only when gray_low <= p <= gray_high
@@ -64,6 +66,8 @@ risk:
     rajasthan_place: 10       # a Rajasthan district / town is named
     burst: 10                 # channel's posts in the last hour > burst_factor x its 7-day hourly mean
     cross_channel: 5          # an identifier of the post appears in >= cross_channel_min channels
+    channel: 10               # 10 * channel risk * p: the channel's record of fraud-like posts (fraud posts only).
+                              # 25 turned ~70 repeated rate cards a week into HIGH pushes (evaluate: same cases)
   severity:
     payout_mule: 1.0
     account_sale: 1.0
@@ -75,6 +79,12 @@ risk:
   burst_factor: 3
   burst_min_posts: 3          # fewer posts than this in the last hour is never a burst
   cross_channel_min: 3
+  channel:                    # channel risk = share of its earlier posts (window_days) with p >= 0.5,
+    window_days: 30           # pulled towards `prior` while the channel has few posts
+    min_posts: 5              # no channel part before the channel has this many earlier posts
+    prior: 0.2
+    prior_weight: 5           # the prior counts as this many posts
+    decision_weight: 3        # an officer's confirm / false alarm on one of its cases counts as this many posts
   thresholds:
     high: 70                  # >= high: alert + Telegram to the duty officer chat
     medium: 40                # >= medium: review queue; below: stored only
