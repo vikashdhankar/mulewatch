@@ -64,11 +64,16 @@ def _gate_passed(request) -> bool:
 @app.middleware("http")
 async def site_password(request, call_next):
     if _gate_passed(request):
-        return await call_next(request)
-    if request.method == "GET" and not request.url.path.startswith("/uploads/"):
+        response = await call_next(request)
+    elif request.method == "GET" and not request.url.path.startswith("/uploads/"):
         nxt = request.url.path + (("?" + request.url.query) if request.url.query else "")
-        return RedirectResponse("/gate?" + urlencode({"next": nxt}), status_code=303)
-    return HTMLResponse("Password required", status_code=401)
+        response = RedirectResponse("/gate?" + urlencode({"next": nxt}), status_code=303)
+    else:
+        response = HTMLResponse("Password required", status_code=401)
+    if VIEW_PASSWORD and not request.url.path.startswith("/static/"):
+        # a CDN in front (Cloudflare caches .png/.jpg by default) must not hand gated pages or images to anyone
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 class HeadAsGet:
