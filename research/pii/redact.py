@@ -12,6 +12,8 @@ Masked (placeholder in the text -> type in `entities`):
     [URL]      links and bare domains (short links included)
     [HANDLE]   @usernames and t.me/<username> links (the same seller written either way links up)
     [WALLET]   crypto wallet addresses: TRC20 (USDT on Tron, T...), Ethereum/BEP20 (0x...), Bitcoin (bc1...)
+    [TXN]      payment references: UTR, transaction / order / reference numbers (labelled), and bare digit runs
+               of 19-24 digits (too long for an account), as seen in OCR'd payment receipts
 
 Not masked: IFSC codes (they name a bank branch, not a person), prices, the payment app of a UPI ID
 (kept as `meta.psp`), and the domain of a link or e-mail (kept as `meta.domain`).
@@ -32,7 +34,7 @@ from dataclasses import dataclass, field
 from common.io import iter_jsonl, load_env, write_jsonl
 from common.lang import detect_language
 
-REDACTION_VERSION = 2
+REDACTION_VERSION = 3
 
 # Devanagari, Arabic-Indic and full-width digits -> ASCII, one character for one (offsets stay valid)
 _DIGITS = str.maketrans({**{chr(0x0966 + i): str(i) for i in range(10)},
@@ -43,6 +45,11 @@ _DIGITS = str.maketrans({**{chr(0x0966 + i): str(i) for i in range(10)},
 _TLDS = ("com|in|net|org|io|me|ly|co|xyz|link|app|site|online|info|gy|gd|cc|to|top|club|shop|store|live|"
          "biz|us|uk|pro|tech|click|page|ws|su|ru|vip|win|fun|space")
 _SEP = r"[ \-.]"          # one separator between digit groups (no newlines)
+_PSPS = ("ybl|ibl|axl|okaxis|oksbi|okhdfcbank|okicici|paytm|ptyes|ptaxis|pthdfc|ptsbi|apl|yapl|fbpe|upi|"
+         "axisbank|hdfcbank|icici|sbi|kotak|kbl|ikwik|freecharge|jupiteraxis|waaxis|wahdfcbank|wasbi|waicici|"
+         "airtel|jio|yesbank|idfcbank|indus|federal|barodampay|unionbank|pnb|cnrb|aubank|rbl|abfspay|naviaxis|"
+         "superyes|slc|tapicici|timecosmos|pockets|postbank|dlb|mahb|boi|cbin|uco|idbi|indianbank|iob|kvb|cub")
+_SEP2 = r"(?:[ \-.]{1,2})"  # phones: up to two ("9200  4173 63")
 
 RX = {
     "wallet": re.compile(r"(?<![A-Za-z0-9])(T[1-9A-HJ-NP-Za-km-z]{33}|0x[a-fA-F0-9]{40}|bc1[a-z0-9]{25,59})(?![A-Za-z0-9])"),
@@ -51,21 +58,29 @@ RX = {
     "email": re.compile(r"(?<![\w.+\-])[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}(?![\w@])"),
     "url": re.compile(r"(?:\bhttps?://|\bwww\.)[^\s<>\"'\]\[(){}]+"
                       rf"|(?<![\w@.\-])(?:[a-z0-9\-]+\.)+(?:{_TLDS})(?:/[^\s<>\"']*)?(?![\w\-])", re.I),
-    "upi": re.compile(r"(?<![\w.\-@])([A-Za-z0-9][A-Za-z0-9._\-]{1,63})(?:@|\s?\(at\)\s?|\s?\[at\]\s?)([A-Za-z][A-Za-z0-9]{1,20})(?![\w@]|\.[A-Za-z])", re.I),
+    "upi": re.compile(r"(?<![\w@])([A-Za-z0-9][A-Za-z0-9._\-]{1,63})(?:@|\s?\(at\)\s?|\s?\[at\]\s?)([A-Za-z][A-Za-z0-9]{1,20})(?![\w@]|\.[A-Za-z])", re.I),
+    # "name99 @ybl": OCR put a space before the @; only for known UPI handles
+    "upi_spaced": re.compile(r"(?<![\w@])([A-Za-z0-9][A-Za-z0-9._\-]{2,63})\s@\s?(" + _PSPS + r")(?![\w@])", re.I),
     "handle": re.compile(r"(?<![\w@.])@([A-Za-z][A-Za-z0-9_]{3,31})(?!\w)"),
     "card_masked": re.compile(rf"(?<![\dXx*])(?:(?:\d{{4}}|[Xx*]{{4}}){_SEP}?){{3}}\d{{4}}(?![\dXx*])"),
     "card": re.compile(r"(?<!\d)\d(?:[ \-]?\d){12,18}(?!\d)"),
     "pan": re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b"),
-    "phone_in": re.compile(rf"(?<![\d+])(?:(?:\+|00)?91{_SEP}?|0)?[6-9](?:{_SEP}?\d){{9}}(?!\d)"),
+    "phone_in": re.compile(rf"(?<![\d+])(?:(?:\+|00)?91{_SEP2}?|0)?[6-9](?:{_SEP2}?\d){{9}}(?!\d)"),
     "phone_intl": re.compile(rf"(?<![\d\w])(?:\+|00)(?!91)[1-9]\d{{0,2}}(?:{_SEP}?\d){{7,12}}(?!\d)"),
     "aadhaar": re.compile(r"(?:aadhaa?r|aadhar|adhar|आधार|uid)\D{0,15}?([2-9]\d{3}[ \-]?\d{4}[ \-]?\d{4})(?!\d)", re.I),
     "account_labelled": re.compile(r"(?:\ba/?c\b|\bacc(?:ount|t)?\b|\bkhaa?ta\b|खाता)\s*(?:no\.?|number|num|sankhya|संख्या|#)?"
                                    r"\s*[:.\-#]?\s*(\d(?:[ \-]?\d){8,17})(?!\d)", re.I),
     "account": re.compile(r"(?<!\d)\d(?:[ \-]?\d){8,17}(?!\d)"),
+    "txn_labelled": re.compile(r"(?:\butr\b|\btransaction\s*(?:id|no\.?|number|ref\.?)|\btxn\s*(?:id|no\.?)?"
+                               r"|\b(?:upi\s*)?ref(?:erence)?\.?\s*(?:no\.?|number|id)|\border\s*(?:no\.?|id|number))"
+                               r"\s*[:.\-#]?\s*([A-Za-z]{0,4}\d(?:[A-Za-z0-9]|[ ](?=\d)){7,40})(?![A-Za-z0-9])", re.I),
+    # an OCR line break inside a long reference: the next line is one more alphanumeric chunk
+    "txn_wrap": re.compile(r"[ \t]*\n(?:[ \t]*\n)?[ \t]*([A-Za-z0-9]{10,40})[ \t]*(?=\n|$)"),
+    "txn_long": re.compile(r"(?<![A-Za-z0-9])\d{19,24}(?![A-Za-z0-9])"),
 }
 
 PLACEHOLDER = {t: f"[{t}]" for t in ("PHONE", "UPI", "ACCOUNT", "CARD", "ID", "EMAIL", "URL", "HANDLE",
-                                          "WALLET")}
+                                          "WALLET", "TXN")}
 
 
 @dataclass
@@ -157,11 +172,23 @@ class Redactor:
             add("URL", m.start(), m.start() + len(trimmed), norm, domain=host)
         for m in RX["upi"].finditer(t):
             local, psp = m.group(1), m.group(2)
-            if local.isdigit() and len(local) < 6:          # "2@rs50" style noise, not a VPA
+            app_masked = m.start() > 0 and t[m.start() - 1] in "*Xx"      # *****1234@ybl on a receipt
+            if local.isdigit() and len(local) < 6 and not app_masked:   # "2@rs50" style noise, not a VPA
                 continue
             add("UPI", m.start(), m.end(), f"{local.lower()}@{psp.lower()}", psp=psp.lower())
+        for m in RX["upi_spaced"].finditer(t):
+            add("UPI", m.start(), m.end(), f"{m.group(1).lower()}@{m.group(2).lower()}", psp=m.group(2).lower())
         for m in RX["handle"].finditer(t):
             add("HANDLE", m.start(), m.end(), m.group(1).lower(), via="@")
+        for m in RX["txn_labelled"].finditer(t):
+            if add("TXN", m.start(1), m.end(1), re.sub(r" ", "", m.group(1)).upper(), labelled=True):
+                end = m.end(1)
+                for _ in range(3):                  # up to three wrapped lines
+                    w = RX["txn_wrap"].match(t, end)
+                    if not (w and sum(ch.isdigit() for ch in w.group(1)) >= 3
+                            and add("TXN", w.start(1), w.end(1), w.group(1).upper(), labelled=True, wrapped=True)):
+                        break
+                    end = w.end(1)
         for m in RX["card_masked"].finditer(t):
             raw = m.group(0)
             norm = re.sub(rf"{_SEP}", "", raw).lower().replace("*", "x")
@@ -192,6 +219,8 @@ class Redactor:
                 continue
             if 9 <= len(d) <= 18:
                 add("ACCOUNT", m.start(), m.end(), d)
+        for m in RX["txn_long"].finditer(t):
+            add("TXN", m.start(), m.end(), m.group(0))
 
         found.sort(key=lambda e: e.start)
         return found

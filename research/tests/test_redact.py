@@ -179,3 +179,31 @@ def test_crypto_wallets_masked_and_linked(red):
     _, again = red.redact(f"send to {evm.lower()}")              # EVM case doesn't matter: same wallet
     assert again[0]["hash"] == [r for r in recs if r["meta"]["chain"] == "evm"][0]["hash"]
     assert red.redact("order T12345 delivered")[1] == []          # short codes are not wallets
+
+
+def test_phone_with_double_spaces(red):
+    m = masked(red, "Contact [PHONE] (whatsapp)  9200  4173 63")
+    assert "4173" not in m and m.endswith("[PHONE]")
+    assert red.find("9200  4173 63")[0].value == red.find("+91 92004 17363")[0].value
+
+
+def test_payment_references_masked(red):
+    text = ("Transaction ID T2408151234567890123456\nUTR: 412345678901\nUPI Ref. No: 512345678901\n"
+            "Order No: CR12345678901234567890\nPaid to *****4173@ybl")
+    m, recs = red.redact(text)
+    assert m.count("[TXN]") == 4 and "[UPI]" in m
+    assert "412345678901" not in m and "T2408" not in m and "*****[UPI]" in m
+    assert residual_pii(m) == []
+    assert masked(red, "ref 98765432109876543210 done") == "ref [TXN] done"        # bare 22-digit run
+    assert masked(red, "Order No: 5, salary 12000 per month") == "Order No: 5, salary 12000 per month"
+    assert red.redact("account 15000-20000 daily")[1] == []                      # price ranges untouched
+
+
+def test_ocr_receipt_noise(red):
+    assert masked(red, "UTR: 41234 5678901 Time 10:30") == "UTR: [TXN] Time 10:30"
+    assert masked(red, "Transaction ID T24081512345\nCICAgKjE9Pq2HA7w3\nPaid") == "Transaction ID [TXN]\n[TXN]\nPaid"
+    assert masked(red, "Transaction ID 512345678901\nAB12CD34EF56\n\nX9Y8Z7W6V5U4\nPaid") == \
+        "Transaction ID [TXN]\n[TXN]\n\n[TXN]\nPaid"
+    assert masked(red, "MEENA BHARATPE.90a0b1c2d3e4@fbpe") == "MEENA [UPI]"
+    assert masked(red, "Paid to rahulkumar9919 @ybl") == "Paid to [UPI]"
+    assert masked(red, "Meet us @ jaipur office") == "Meet us @ jaipur office"     # not a UPI handle
