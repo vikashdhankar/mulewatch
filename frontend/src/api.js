@@ -118,6 +118,9 @@ export const api = {
   bulkCancel: (id) => req(`/api/bulk/${id}/cancel`, { method: "POST" }),
 
   // monitoring
+  trail: (params = {}) => req("/api/trail?" + qs(params)),
+  trailItem: (id) => req("/api/trail/item?" + qs({ id })),
+  trailCsv: (params = {}) => download("/api/trail.csv?" + qs(params)),
   watchlist: () => req("/api/watchlist"),
   addWatch: (kind, value, note = "") => req("/api/watchlist", json("POST", { kind, value, note })),
   delWatch: (id) => req(`/api/watchlist/${id}`, { method: "DELETE" }),

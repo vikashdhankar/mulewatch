@@ -16,6 +16,7 @@ import Complaints from "./pages/Complaints";
 import Dashboard from "./pages/Dashboard";
 import MapPage from "./pages/MapPage";
 import Network from "./pages/Network";
+import Trail from "./pages/Trail";
 import Officers from "./pages/Officers";
 import Profile from "./pages/Profile";
 import Sources from "./pages/Sources";
@@ -29,6 +30,7 @@ const NAV = [
   ["/cases", "Cases", "cases", "ANALYST"],
   ["/watcher", "Telegram watcher", "bell", "ANALYST"],
   ["/network", "Seller network", "graph", "ANALYST"],
+  ["/trail", "Money trail", "bank", "ANALYST"],
   ["/map", "District map", "map", "ANALYST"],
   ["/complaints", "Victim complaints", "file", "IO"],
   ["/analyze", "Check a post", "scan", "ANALYST"],
@@ -166,6 +168,7 @@ export default function App() {
             <Route path="/cases" element={<Cases />} />
             <Route path="/case/:id" element={<CaseDetail />} />
             <Route path="/network" element={<Network />} />
+            <Route path="/trail" element={<Trail />} />
             <Route path="/map" element={<MapPage />} />
             <Route path="/complaints" element={<Complaints />} />
             <Route path="/analyze" element={<Analyze />} />

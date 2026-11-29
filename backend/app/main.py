@@ -13,8 +13,8 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image as PILImage
 from sqlalchemy import func
 
-from . import (audit, auth, bulk, crawler, discovery, evidence, llm, masking, police_api, reportbot, tgevidence,
-               timestamp, watcher_api, workflow)
+from . import (audit, auth, bulk, crawler, discovery, evidence, llm, masking, moneytrail, police_api, reportbot,
+               tgevidence, timestamp, watcher_api, workflow)
 from .alerts import telegram_enabled
 from .auth import can, current_user, ip_of, require
 from .config import LEVEL_RANK, MEDIA_DIR, ROOT_DIR
@@ -41,6 +41,7 @@ app.include_router(auth.router)
 app.include_router(auth.users_router)
 app.include_router(police_api.router)
 app.include_router(watcher_api.router)
+app.include_router(moneytrail.router)
 
 
 @app.on_event("startup")
