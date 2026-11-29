@@ -26,7 +26,7 @@ flagged ad, not just see it. Full walkthrough for officers: **[docs/POLICE_WORKF
 | **Victim complaint matching** | Import the unit's NCRP / 1930 export (CSV/XLSX, any column layout). Ads using the same mobile, UPI ID, account or handle are linked to the complaints and the money lost. Complaint data is encrypted; identifiers are matched through keyed hashes; victim names are never imported. |
 | **Legal drafts (English + Hindi)** | Takedown notice under Sec. 79(3)(b) IT Act for the Sahyog portal, data preservation request, letter to a bank's nodal officer, Section 63 BSA certificate. Edit in the browser, download Word or PDF, watermarked DRAFT. |
 | **Bank and payment-app routing** | IFSC → bank and branch (bundled list of 1.8 lakh branches), UPI handle → app and sponsor bank, so each case shows which bank to write to. |
-| **Court-ready evidence** | Text, page HTML, image and (with Playwright) a full-page screenshot captured with SHA-256 hashes, integrity check, chain of custody, one-click ZIP evidence pack with a draft Section 63 certificate. |
+| **Court-ready evidence** | Text, page HTML, image and (with Playwright) a full-page screenshot captured with SHA-256 hashes, integrity check, chain of custody, one-click ZIP evidence pack with a draft Section 63 certificate and verification instructions. **Telegram posts**: screenshot, public page, photos and a channel record with the permanent channel ID, captured from t.me without login; re-checked every 6 h, a deletion is recorded with proof. **Independent RFC 3161 time-stamps** of each case's evidence hashes (only the hash leaves the server). Optional root-only write-once vault and encrypted off-server copy ([`deploy/evidence-vault`](deploy/evidence-vault/README.md)). |
 | **Jurisdiction** | Suggested district and cyber police station from the IFSC branch and places named in the ad, plus the telecom circle of each mobile number series; Rajasthan district map. |
 | **Recruiters first** | Ranks bulk recruiters and resellers above people selling a single account. |
 | **Reappearance after takedown** | A new post linked to removed content is flagged and alerted as the same seller coming back. |
@@ -235,6 +235,8 @@ Backup lines for questions: the Hindi post (`घर बैठे कमाई �
 | `backend/app/legal.py`, `templates/legal/` | Legal drafts (Jinja2 templates you can edit) |
 | `backend/app/banks.py`, `jurisdiction.py`, `refdata/` | IFSC / UPI routing, district suggestion, reference data |
 | `backend/app/evidence.py` | Evidence capture, screenshots, evidence pack |
+| `backend/app/tgevidence.py` | Telegram evidence from t.me (screenshot, page, media, channel record), deletion re-checks |
+| `backend/app/timestamp.py` | RFC 3161 time-stamps of each case's evidence hashes |
 | `backend/app/recruiter.py`, `brief.py` | Recruiter priority, daily brief |
 | `frontend/src/` | React command center |
 | `forum/` | Charcha forum + seed data + image generator |
