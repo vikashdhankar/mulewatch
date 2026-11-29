@@ -897,5 +897,14 @@
 "channel record": "चैनल का रिकॉर्ड",
 "capture log": "कैप्चर लॉग",
 "Telegram capture is waiting:": "टेलीग्राम कैप्चर प्रतीक्षा में है:",
-"The screenshot, public page, photos and channel record of this Telegram post are being captured (within a few minutes).": "इस टेलीग्राम पोस्ट का स्क्रीनशॉट, सार्वजनिक पेज, फ़ोटो और चैनल का रिकॉर्ड सहेजा जा रहा है (कुछ मिनट में)।"
+"The screenshot, public page, photos and channel record of this Telegram post are being captured (within a few minutes).": "इस टेलीग्राम पोस्ट का स्क्रीनशॉट, सार्वजनिक पेज, फ़ोटो और चैनल का रिकॉर्ड सहेजा जा रहा है (कुछ मिनट में)।",
+"Removed from Telegram": "टेलीग्राम से हटाया गया",
+"Found missing {when} IST. The removal record is in the evidence above.": "{when} IST पर गायब पाया गया। हटाए जाने का रिकॉर्ड ऊपर साक्ष्य में है।",
+"Still online": "अभी भी ऑनलाइन",
+"Last seen on Telegram {when} IST; checked again every 6 hours.": "टेलीग्राम पर आख़िरी बार {when} IST पर देखा गया; हर 6 घंटे में फिर जाँचा जाता है।",
+"Independently time-stamped {n}×. Latest:": "स्वतंत्र टाइम-स्टैम्प {n} बार। नवीनतम:",
+"An independent time-stamp is added a few minutes after the evidence is complete.": "साक्ष्य पूरा होने के कुछ मिनट बाद स्वतंत्र टाइम-स्टैम्प जोड़ा जाता है।",
+"removal record": "हटाए जाने का रिकॉर्ड",
+"hash manifest": "हैश सूची",
+"timestamp token": "टाइम-स्टैम्प टोकन"
 }

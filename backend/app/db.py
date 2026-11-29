@@ -72,6 +72,10 @@ class Post(Base):
     notice_sent_at = Column(DateTime, nullable=True)      # platform's removal window starts here
     removed_at = Column(DateTime, nullable=True)
     deadline_alerts = Column(String(20), default="")      # "warn" / "warn,overdue" once sent
+    # ---- is the post still online? (tgevidence re-checks public Telegram posts)
+    online_checked_at = Column(DateTime, nullable=True)   # last time it was seen online
+    gone_at = Column(DateTime, nullable=True)             # first time it was found missing (deleted by its owner
+                                                          # or removed by the platform); see the removal record
 
     # ---- complaint matching (complaints.py) — only ids/counts here, the complaint data stays encrypted
     complaint_matches = Column(JSON, default=list)        # [{"complaint": pk, "kind": "phone"}]

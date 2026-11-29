@@ -9,7 +9,7 @@ from datetime import datetime
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 
-from . import audit, banks, brief, complaints, evidence, jurisdiction, legal, tgevidence, workflow
+from . import audit, banks, brief, complaints, evidence, jurisdiction, legal, tgevidence, timestamp, workflow
 from .auth import can, current_user, ip_of, require
 from .config import DATA_DIR, LEVEL_RANK
 from .db import AuditLog, Complaint, ComplaintImport, EvidenceFile, Post, SessionLocal, User
@@ -54,6 +54,10 @@ def case_info(s, p: Post, u) -> dict:
         "evidence": evidence.verify(s, p.id),
         "screenshots": evidence.status(),
         "telegram_capture": tgevidence.status() if tgevidence.parse_post_url(p.url) else None,
+        "online": {"last_seen": p.online_checked_at.isoformat() if p.online_checked_at else None,
+                   "gone_at": p.gone_at.isoformat() if p.gone_at else None}
+        if tgevidence.parse_post_url(p.url) else None,
+        "timestamps": timestamp.status(),
         "drafts": [{"kind": k, "label": v["en"], "label_hi": v["hi"]} for k, v in legal.KINDS.items()],
     }
     if can(u, "IO"):

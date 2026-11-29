@@ -14,7 +14,7 @@ from PIL import Image as PILImage
 from sqlalchemy import func
 
 from . import (audit, auth, bulk, crawler, discovery, evidence, llm, masking, police_api, reportbot, tgevidence,
-               watcher_api, workflow)
+               timestamp, watcher_api, workflow)
 from .alerts import telegram_enabled
 from .auth import can, current_user, ip_of, require
 from .config import LEVEL_RANK, MEDIA_DIR, ROOT_DIR
@@ -60,6 +60,7 @@ def startup():
     bulk.start()            # carries on with any list left unfinished when the app stopped
     discovery.start()       # searches the web for new ads on a schedule
     tgevidence.start()      # screenshot, page, media and channel record of flagged Telegram posts
+    timestamp.start()       # RFC 3161 time-stamps of each case's evidence hashes
 
 
 # ----------------------------------------------------------------------------- serializers

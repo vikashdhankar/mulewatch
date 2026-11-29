@@ -9,6 +9,9 @@ For each such case at Medium or above, MuleWatch stores once, under evidence/MW-
   * channel.json       the channel at capture time: title, @username, permanent channel ID, description,
                        subscriber count
   * capture.json       what was fetched, when, Telegram's answers, and whether the post was still online
+Afterwards each post is checked again every 6 hours for 90 days. When it is gone, a removal record is stored
+(telegram_removed_<UTC time>/: the page now showing it missing, a screenshot, and removal.json with the last
+time it was seen online), the case's gone_at is set and the removal is audited.
 No login is used: this is what anyone sees without an account. Each file is hashed (EvidenceFile) and the
 capture is audited, like every other evidence file. A post deleted before capture is recorded as not found."""
 import json
@@ -214,12 +217,121 @@ def capture_case(pid: int) -> dict:
     with SessionLocal() as s:
         post = s.get(Post, pid)
         recs = [evidence._record(s, post, kind, path, src, note) for kind, path, src, note in files]
+        if info.get("found"):
+            post.online_checked_at = when
+        elif not post.gone_at:
+            post.gone_at = when                  # already gone when first captured
         s.flush()
         audit.log(None, "evidence.telegram_captured", pid,
                   {"post_found": log_entry["post_found"], "channel_id": channel.get("channel_id"),
                    "files": [{"kind": f.kind, "path": f.path, "sha256": f.sha256} for f in recs]}, session=s)
         s.commit()
     return log_entry
+
+
+# ----------------------------------------------------------------------------- still online?
+
+RECHECK_S = 6 * 3600            # each captured post is checked again this often
+RECHECK_DAYS = 90               # for this long after it was captured
+
+
+def recheck_due(session, limit: int = 40) -> list[int]:
+    """Captured Telegram cases not yet found missing whose last check is older than RECHECK_S."""
+    since = datetime.utcnow().timestamp() - RECHECK_DAYS * 86400
+    captured = dict(session.query(EvidenceFile.post_id, EvidenceFile.captured_at)
+                    .filter_by(kind="capture log").all())
+    rows = (session.query(Post.id, Post.online_checked_at, Post.gone_at)
+            .filter(Post.id.in_(list(captured))).all()) if captured else []
+    now = datetime.utcnow().timestamp()
+    due = []
+    for pid, checked, gone in rows:
+        at = captured[pid]
+        if gone or not at or at.timestamp() < since:
+            continue
+        last = max(checked.timestamp() if checked else 0, at.timestamp())
+        if now - last >= RECHECK_S:
+            due.append((last, pid))
+    return [pid for _, pid in sorted(due)[:limit]]
+
+
+def recheck_case(pid: int) -> str:
+    """'online', 'gone' (removal recorded now) or '' (no answer). Network failures raise."""
+    with SessionLocal() as s:
+        post = s.get(Post, pid)
+        if not post or post.gone_at:
+            return ""
+        parsed = parse_post_url(post.url)
+        last_online = post.online_checked_at
+    if not parsed:
+        return ""
+    ch, mid = parsed
+    embed = f"https://t.me/{ch}/{mid}?embed=1&mode=tme"
+    r = _get(embed)
+    if r.status_code != 200:
+        return ""                                # Telegram busy or down: no conclusion
+    if parse_post(r.text)["found"]:
+        with SessionLocal() as s:
+            s.get(Post, pid).online_checked_at = datetime.utcnow()
+            s.commit()
+        return "online"
+    r2 = _get(embed)                             # make sure: once more before recording a removal
+    if r2.status_code != 200 or parse_post(r2.text)["found"]:
+        return ""
+    when = datetime.utcnow()
+    d = evidence.case_dir(pid) / f"telegram_removed_{when.strftime('%Y%m%dT%H%M%SZ')}"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "post.html").write_bytes(r2.content)
+    files = [("post page", d / "post.html", embed, "Telegram's public page for the post, now showing it is gone")]
+    why = _screenshot(embed, d / "screenshot.png")
+    if not why:
+        files.append(("screenshot", d / "screenshot.png", embed,
+                      f"Screenshot showing the post is no longer online, taken {evidence.ist(when)}"))
+    with SessionLocal() as s:
+        post = s.get(Post, pid)
+        last_online = post.online_checked_at or last_online
+        if not last_online:
+            cap = s.query(EvidenceFile).filter_by(post_id=pid, kind="capture log").first()
+            last_online = cap.captured_at if cap else None
+        record = {"case": f"MW-{pid:05d}", "post_url": f"https://t.me/{ch}/{mid}",
+                  "found_missing_at_utc": when.isoformat(timespec="seconds"),
+                  "found_missing_at_ist": evidence.ist(when),
+                  "last_seen_online_utc": last_online.isoformat(timespec="seconds") if last_online else None,
+                  "checks": [{"url": embed, "status": r.status_code}, {"url": embed, "status": r2.status_code}],
+                  "meaning": "Telegram no longer shows this post publicly: deleted by the channel, or removed by "
+                             "Telegram, between the two times above.",
+                  "case_status_then": post.status}
+        (d / "removal.json").write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+        files.append(("removal record", d / "removal.json", embed,
+                      f"Post found missing {evidence.ist(when)}; last seen online "
+                      f"{evidence.ist(last_online) if last_online else 'at capture'}"))
+        recs = [evidence._record(s, post, kind, path, src, note) for kind, path, src, note in files]
+        post.gone_at = when
+        s.flush()
+        audit.log(None, "evidence.telegram_post_removed", pid,
+                  {"found_missing_at": record["found_missing_at_utc"], "last_seen_online": record["last_seen_online_utc"],
+                   "files": [{"kind": f.kind, "path": f.path, "sha256": f.sha256} for f in recs]}, session=s)
+        s.commit()
+    return "gone"
+
+
+def recheck_round() -> dict:
+    with SessionLocal() as s:
+        due = recheck_due(s)
+    out = {"online": 0, "gone": 0}
+    for pid in due:
+        try:
+            res = recheck_case(pid)
+        except requests.RequestException as e:
+            _state["error"] = f"Telegram (t.me) not reachable: {type(e).__name__}"
+            break
+        except Exception:                       # noqa: BLE001
+            log.exception("re-check failed for MW-%05d", pid)
+            continue
+        if res in out:
+            out[res] += 1
+    _state["rechecked"] = _state.get("rechecked", 0) + out["online"] + out["gone"]
+    _state["found_gone"] = _state.get("found_gone", 0) + out["gone"]
+    return out
 
 
 # ----------------------------------------------------------------------------- background
@@ -269,6 +381,7 @@ def _loop():
     while True:
         try:
             run_round()
+            recheck_round()
         except Exception:                       # noqa: BLE001
             log.exception("telegram capture round failed")
         time.sleep(LOOP_S)
@@ -283,4 +396,5 @@ def start():
 
 def status() -> dict:
     return {"enabled": ENABLED, "running": _state["running"], "last_round": _state["last_round"],
-            "captured": _state["captured"], "error": _state["error"]}
+            "captured": _state["captured"], "rechecked": _state.get("rechecked", 0),
+            "found_gone": _state.get("found_gone", 0), "recheck_hours": RECHECK_S // 3600, "error": _state["error"]}

@@ -142,3 +142,83 @@ def test_network_failure_records_nothing_and_retries_later(monkeypatch):
         assert pid not in tgevidence.pending(s, 100)                  # waits RETRY_S before trying again
     with pytest.raises(requests.RequestException):
         tgevidence.capture_case(pid)
+
+
+def _age_capture(pid, hours):
+    from datetime import datetime, timedelta
+    with SessionLocal() as s:
+        for f in s.query(EvidenceFile).filter_by(post_id=pid).all():
+            f.captured_at = datetime.utcnow() - timedelta(hours=hours)
+        p = s.get(Post, pid)
+        if p.online_checked_at:
+            p.online_checked_at = datetime.utcnow() - timedelta(hours=hours)
+        s.commit()
+
+
+def test_recheck_online_then_removed(monkeypatch):
+    pid = new_case("https://t.me/usdtseller/50")
+    pages = {"https://t.me/usdtseller/50?embed=1": Resp(body=EMBED.encode()),
+             "https://t.me/usdtseller": Resp(body=CHANNEL.encode())}
+    monkeypatch.setattr(tgevidence, "_get", fake_get(pages))
+    tgevidence.capture_case(pid)
+    with SessionLocal() as s:
+        assert s.get(Post, pid).online_checked_at and pid not in tgevidence.recheck_due(s)   # just captured
+    _age_capture(pid, 7)
+    with SessionLocal() as s:
+        assert pid in tgevidence.recheck_due(s)
+    assert tgevidence.recheck_case(pid) == "online"
+    _age_capture(pid, 7)
+    pages["https://t.me/usdtseller/50?embed=1"] = Resp(body=GONE.encode())
+    assert tgevidence.recheck_case(pid) == "gone"
+    with SessionLocal() as s:
+        p = s.get(Post, pid)
+        assert p.gone_at and p.status != "CONTENT_REMOVED"          # the workflow is the officer's decision
+        rec = s.query(EvidenceFile).filter_by(post_id=pid, kind="removal record").one()
+        data = json.loads((DATA_DIR / rec.path).read_text())
+        assert data["last_seen_online_utc"] and data["found_missing_at_utc"]
+        assert s.query(AuditLog).filter_by(case_id=pid, action="evidence.telegram_post_removed").count() == 1
+        assert pid not in tgevidence.recheck_due(s)                 # recorded once
+    assert tgevidence.recheck_case(pid) == ""
+
+
+def test_recheck_needs_two_misses_and_ignores_errors(monkeypatch):
+    pid = new_case("https://t.me/usdtseller/51")
+    answers = iter([Resp(body=GONE.encode()), Resp(body=EMBED.encode())])   # a blip, then online again
+    monkeypatch.setattr(tgevidence, "_get", lambda url, stream=False: next(answers))
+    assert tgevidence.recheck_case(pid) == ""
+    monkeypatch.setattr(tgevidence, "_get", lambda url, stream=False: Resp(502, b"bad gateway"))
+    assert tgevidence.recheck_case(pid) == ""
+    with SessionLocal() as s:
+        assert s.get(Post, pid).gone_at is None
+
+
+def test_already_gone_at_capture_sets_gone_at(monkeypatch):
+    pid = new_case("https://t.me/usdtseller/52")
+    monkeypatch.setattr(tgevidence, "_get", fake_get({"https://t.me/usdtseller/52?embed=1": Resp(body=GONE.encode()),
+                                                       "https://t.me/usdtseller": Resp(body=CHANNEL.encode())}))
+    tgevidence.capture_case(pid)
+    with SessionLocal() as s:
+        assert s.get(Post, pid).gone_at is not None
+
+
+def test_evidence_pack_names_are_unique(monkeypatch):
+    import io
+    import zipfile
+    from app import evidence
+    pid = new_case("https://t.me/usdtseller/53")
+    pages = {"https://t.me/usdtseller/53?embed=1": Resp(body=EMBED.encode()),
+             "https://t.me/usdtseller": Resp(body=CHANNEL.encode())}
+    monkeypatch.setattr(tgevidence, "_get", fake_get(pages))
+    tgevidence.capture_case(pid)
+    _age_capture(pid, 7)
+    pages["https://t.me/usdtseller/53?embed=1"] = Resp(body=GONE.encode())
+    tgevidence.recheck_case(pid)                                      # a second post.html
+    with SessionLocal() as s:
+        data = evidence.build_pack(s, s.get(Post, pid), b"%PDF", None)
+    z = zipfile.ZipFile(io.BytesIO(data))
+    names = [n for n in z.namelist() if n.startswith("evidence/")]
+    assert len(names) == len(set(names)) and sum(n.endswith("post.html") for n in names) == 2
+    assert not any(" " in n for n in names)
+    man = json.loads(z.read("manifest.json"))
+    assert man["online_status"]["found_missing_utc"]
+    assert "openssl ts -verify" in z.read("README.txt").decode()

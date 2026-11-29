@@ -214,10 +214,10 @@ def build_pack(session, post, report_pdf: bytes, certificate: bytes | None) -> b
                 "source_url": post.url, "platform": post.platform, "evidence_hash_of_record": post.evidence_hash,
                 "files": [], "system": system_info()}
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in files:
-            if f["missing"]:
-                continue
-            arc = "evidence/" + (f["name"] if f["name"].startswith(f["kind"]) else f"{f['kind']}_{f['name']}")
+        for i, f in enumerate((f for f in files if not f["missing"]), 1):
+            kind = f["kind"].replace(" ", "_")
+            # numbered, so two files with the same name (e.g. two screenshot.png) never overwrite each other
+            arc = f"evidence/{i:02d}_" + (f["name"] if f["name"].startswith(kind) else f"{kind}_{f['name']}")
             z.write(DATA_DIR / f["path"], arc)
             manifest["files"].append({"file": arc, "sha256": f["sha256"], "bytes": f["size"], "kind": f["kind"],
                                       "captured_at_utc": f["captured_at"], "unchanged_since_capture": f["intact"],
@@ -225,6 +225,12 @@ def build_pack(session, post, report_pdf: bytes, certificate: bytes | None) -> b
         z.writestr(f"MuleWatch-Case-MW-{post.id:05d}-report.pdf", report_pdf)
         if certificate:
             z.writestr(f"Section63-BSA-certificate-DRAFT-MW-{post.id:05d}.docx", certificate)
+        manifest["online_status"] = {
+            "last_seen_online_utc": post.online_checked_at.isoformat(timespec="seconds") if post.online_checked_at else None,
+            "found_missing_utc": post.gone_at.isoformat(timespec="seconds") if post.gone_at else None}
+        manifest["timestamps"] = [{"token": m["file"], "note": f["note"]} for m, f in
+                                  zip(manifest["files"], (f for f in files if not f["missing"]))
+                                  if f["kind"] == "timestamp token"]
         z.writestr("manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False))
         rows = ["id,at_utc,user,role,action,detail,row_hash"]
         for r in custody(session, post.id):
@@ -237,5 +243,16 @@ def build_pack(session, post, report_pdf: bytes, certificate: bytes | None) -> b
             "chain_of_custody.csv every capture, view and export of this case, from the hash-chained audit log\n"
             "*-report.pdf         the case evidence report\n"
             "Section63-*.docx     DRAFT certificate under Section 63(4) BSA, 2023, to be completed and signed\n\n"
-            "To check a file: sha256sum evidence/<file>   (Windows: certutil -hashfile <file> SHA256)\n"))
+            "To check a file: sha256sum evidence/<file>   (Windows: certutil -hashfile <file> SHA256)\n\n"
+            "Independent time-stamps (if present): each *hash_manifest* file lists the SHA-256 of the evidence files\n"
+            "at that moment, and the *timestamp_token* file next to it (same number + 1) is an RFC 3161 signature of\n"
+            "that manifest by a public time-stamping authority (see its note in manifest.json). To check one:\n"
+            "  openssl ts -verify -data evidence/NN_hash_manifest_manifest.txt \\\n"
+            "                     -in evidence/MM_timestamp_token_manifest.tsr -CAfile /etc/ssl/certs/ca-certificates.crt\n"
+            "It prints 'Verification: OK' when the manifest is unchanged since the authority's time.\n"
+            "  openssl ts -reply -in evidence/MM_timestamp_token_manifest.tsr -text   shows that time.\n\n"
+            "Telegram posts: telegram_* files were captured from Telegram's public web view (no login): the post page,\n"
+            "its screenshot, photos, the channel page and channel record (with the permanent channel ID), and a\n"
+            "capture log. A removal_record file means the post was later found missing; manifest.json gives\n"
+            "the last time it was seen online.\n"))
     return buf.getvalue()
