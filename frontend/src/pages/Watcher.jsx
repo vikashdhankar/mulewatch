@@ -13,7 +13,7 @@ Chart.register(BarController, BarElement, CategoryScale, LinearScale, LineContro
 const CATS = ["payout_mule", "account_sale", "usdt_p2p", "crypto_investment_scam", "task_job_scam"];
 const CAT_LABEL = { payout_mule: "Payout Mule", account_sale: "Account Sale", usdt_p2p: "USDT P2P",
   crypto_investment_scam: "Crypto Investment Scam", task_job_scam: "Task/Job Scam", legit_finance: "Legit Finance", unrelated: "Unrelated" };
-const KIND = { PHONE: "Phone", UPI: "UPI ID", ACCOUNT: "Account no.", CARD: "Card no.", HANDLE: "Handle" };
+const KIND = { PHONE: "Phone", UPI: "UPI ID", ACCOUNT: "Account no.", CARD: "Card no.", HANDLE: "Handle", WALLET: "Crypto wallet" };
 const secs = (s) => (s == null ? "–" : s < 90 ? tr("{n} s", { n: s }) : tr("{n} min", { n: Math.round(s / 60) }));
 
 function Status({ h, me, onChange }) {
@@ -45,7 +45,7 @@ function Status({ h, me, onChange }) {
       {msg && <p className="note">{msg}</p>}
       {h.channels.length > 0 && (
         <div className="tbl-wrap"><table className="tbl tbl-tight">
-          <thead><tr><th>{t("Channel")}</th><th>{t("Last poll")}</th><th>{t("Next poll")}</th><th>{t("Every")}</th><th>{t("Posts")}</th><th>{t("Status")}</th></tr></thead>
+          <thead><tr><th>{t("Channel")}</th><th>{t("Last poll")}</th><th>{t("Next poll")}</th><th>{t("Every")}</th><th>{t("Posts")}</th><th>{t("Channel risk")}</th><th>{t("Status")}</th></tr></thead>
           <tbody>{h.channels.map((c) => (
             <tr key={c.username}>
               <td>@{c.username}{c.label && <div className="muted small">{c.label}</div>}</td>
@@ -53,6 +53,12 @@ function Status({ h, me, onChange }) {
               <td className={c.overdue_s > 300 ? "err" : ""}>{c.next_poll_at ? (c.overdue_s ? t("overdue {t}", { t: secs(c.overdue_s) }) : istTime(c.next_poll_at)) : "–"}</td>
               <td>{c.interval_s ? secs(c.interval_s) : "–"}</td>
               <td>{c.posts_seen}</td>
+              <td>{c.channel_risk == null ? "–" : <>
+                <b className={c.channel_risk >= 60 ? "err" : c.channel_risk >= 30 ? "warn-text" : ""}>{c.channel_risk}</b>
+                <div className="muted small">{t("{f} of {n} posts fraud-like ({d} days)", { f: c.window_fraud, n: c.window_posts, d: c.window_days })}
+                  {c.cases > 0 && <> · {t("{n} cases", { n: c.cases })}</>}
+                  {c.confirmed > 0 && <> · {t("{n} confirmed", { n: c.confirmed })}</>}
+                  {c.false_alarms > 0 && <> · {t("{n} false alarms", { n: c.false_alarms })}</>}</div></>}</td>
               <td className={c.last_error ? "err" : "ok-text"}>{c.last_error || t("ok")}</td>
             </tr>))}</tbody>
         </table></div>

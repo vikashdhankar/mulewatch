@@ -12,7 +12,7 @@ from common.text import model_input
 from .config import FRAUD_CATEGORIES
 
 # identifiers that link posts to a seller (e-mails, links and ID numbers are masked but not linked on)
-LINK_TYPES = ("PHONE", "UPI", "ACCOUNT", "CARD", "HANDLE")
+LINK_TYPES = ("PHONE", "UPI", "ACCOUNT", "CARD", "HANDLE", "WALLET")
 NOT_FRAUD = ("legit_finance", "unrelated")
 
 CATEGORY_LABEL = {
@@ -95,6 +95,29 @@ class History(Protocol):
     def channels_of(self, keys: list[str]) -> dict[str, set[str]]: ...     # key -> channels it was seen in
     def channel_times(self, channel: str, since: datetime, until: datetime) -> list[datetime]: ...
     def channel_first_seen(self, channel: str) -> datetime | None: ...
+    def channel_stats(self, channel: str, since: datetime, until: datetime) -> "ChannelStats": ...
+
+
+@dataclass(frozen=True)
+class ChannelStats:
+    """A channel's earlier posts in the scoring window: how many, how many looked like fraud (p >= 0.5), and
+    officers' decisions on its cases."""
+    posts: int = 0
+    fraud_posts: int = 0
+    confirmed: int = 0
+    false_alarms: int = 0
+
+
+def channel_risk(st: ChannelStats, cfg: dict) -> float:
+    """0-1: the share of the channel's recent posts that look like fraud, pulled towards `prior` while the channel
+    has few posts (a Beta prior worth `prior_weight` posts); 0 until it has `min_posts` posts. An officer's decision counts as `decision_weight` posts:
+    confirmed cases push the channel up, false alarms push it down."""
+    pw, dw = float(cfg.get("prior_weight", 5)), float(cfg.get("decision_weight", 3))
+    if st.posts + st.confirmed + st.false_alarms < cfg.get("min_posts", 5):
+        return 0.0                          # too little history to say anything about the channel
+    fraud = st.fraud_posts + dw * st.confirmed + pw * float(cfg.get("prior", 0.2))
+    total = st.posts + dw * (st.confirmed + st.false_alarms) + pw
+    return round(min(1.0, max(0.0, fraud / total)), 3) if total else 0.0
 
 
 @dataclass(frozen=True)
@@ -107,6 +130,8 @@ class Signals:
     cross_channel: tuple[str, ...] = ()     # keys seen in >= cross_channel_min channels, this one included
     linked: int = 0                         # keys of this post already seen in other posts
     max_channels: int = 0
+    channel: ChannelStats = ChannelStats()  # the channel's earlier posts in the window
+    channel_risk: float = 0.0               # 0-1, see channel_risk()
 
 
 def burst_check(times: list[datetime], now: datetime, first_seen: datetime | None, factor: float,
@@ -133,13 +158,19 @@ def compute_signals(keys: tuple[str, ...], channel: str, posted_at: datetime, pl
     times = history.channel_times(channel, posted_at - timedelta(days=7), posted_at)
     burst, last_hour, mean = burst_check(times, posted_at, history.channel_first_seen(channel),
                                          risk_cfg["burst_factor"], risk_cfg["burst_min_posts"])
+    ccfg = risk_cfg.get("channel") or {}
+    stats_of = getattr(history, "channel_stats", None)
+    st = stats_of(channel, posted_at - timedelta(days=ccfg.get("window_days", 30)), posted_at) \
+        if stats_of else ChannelStats()
     return Signals(new_keys=tuple(k for k in keys if k not in known), places=tuple(dict.fromkeys(places)),
                    burst=burst, last_hour=last_hour, mean_hourly=mean, cross_channel=cross,
-                   linked=sum(1 for k in keys if k in known), max_channels=max(counts.values(), default=0))
+                   linked=sum(1 for k in keys if k in known), max_channels=max(counts.values(), default=0),
+                   channel=st, channel_risk=channel_risk(st, ccfg) if stats_of else 0.0)
 
 
 def risk_score(cls: Classification, sig: Signals, risk_cfg: dict) -> tuple[float, dict]:
-    """0-100 = w_model * p * severity(category) + new identifier + Rajasthan place + burst + cross-channel."""
+    """0-100 = w_model * p * severity(category) + w_channel * channel risk * p + new identifier + Rajasthan place
+    + burst + cross-channel. The channel part is scaled by p, so a harmless post in a bad channel stays low."""
     w = risk_cfg["weights"]
     parts = {
         "model": w["model"] * cls.p * float(risk_cfg["severity"][cls.category]),
@@ -147,6 +178,8 @@ def risk_score(cls: Classification, sig: Signals, risk_cfg: dict) -> tuple[float
         "rajasthan_place": w["rajasthan_place"] if sig.places else 0,
         "burst": w["burst"] if sig.burst else 0,
         "cross_channel": w["cross_channel"] if sig.cross_channel else 0,
+        "channel": w.get("channel", 0) * sig.channel_risk * cls.p
+        if cls.category not in NOT_FRAUD else 0,
     }
     parts = {k: round(v, 2) for k, v in parts.items()}
     return round(min(100.0, max(0.0, sum(parts.values()))), 1), parts
@@ -186,6 +219,12 @@ def reasons(cls: Classification, sig: Signals, parts: dict) -> list[str]:
                    f" → +{parts['burst']:.0f}")
     if sig.cross_channel:
         out.append(f"Identifier seen in {sig.max_channels} channels → +{parts['cross_channel']:.0f}")
+    if parts.get("channel", 0) >= 1:
+        st = sig.channel
+        out.append(f"Channel record: {st.fraud_posts} of its {st.posts} earlier posts in the window look like fraud"
+                   + (f", {st.confirmed} confirmed by officers" if st.confirmed else "")
+                   + (f", {st.false_alarms} false alarm(s)" if st.false_alarms else "")
+                   + f" (channel risk {sig.channel_risk * 100:.0f}) → +{parts['channel']:.0f}")
     return out
 
 

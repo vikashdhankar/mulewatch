@@ -46,6 +46,23 @@ def _iso(d):
 
 # ----------------------------------------------------------------------------- health and pause
 
+def channel_record(s, channel: str, until: datetime, cfg: dict) -> dict:
+    """The channel's record over the scoring window up to its newest post: posts, fraud-like posts (p >= 0.5),
+    cases, officers' decisions, and the channel risk (0-100) the watcher adds to its new posts."""
+    try:
+        from watcher.pipeline import channel_risk
+        from watcher.store import SqlHistory
+    except Exception:                                  # noqa: BLE001  (watcher dependencies not installed)
+        return {}
+    ccfg = (cfg.get("risk") or {}).get("channel") or {}
+    st = SqlHistory(s).channel_stats(channel, until - timedelta(days=ccfg.get("window_days", 30)), until)
+    cases = s.query(func.count(WatchPost.id)).filter(WatchPost.channel == channel,
+                                                     WatchPost.post_id.isnot(None)).scalar() or 0
+    return {"window_days": ccfg.get("window_days", 30), "window_posts": st.posts, "window_fraud": st.fraud_posts,
+            "confirmed": st.confirmed, "false_alarms": st.false_alarms, "cases": cases,
+            "channel_risk": round(channel_risk(st, ccfg) * 100)}
+
+
 def health_report(s) -> dict:
     now = datetime.utcnow()
     cfg = watcher_config()
@@ -57,7 +74,9 @@ def health_report(s) -> dict:
         chans.append({"username": c.username, "label": c.label, "last_poll_at": _iso(c.last_poll_at),
                       "last_ok_at": _iso(c.last_ok_at), "next_poll_at": _iso(c.next_poll_at),
                       "interval_s": c.interval_s, "overdue_s": round(overdue), "last_error": c.last_error,
-                      "posts_seen": c.posts_seen, "last_post_at": _iso(c.last_post_at)})
+                      "posts_seen": c.posts_seen, "last_post_at": _iso(c.last_post_at),
+                      **channel_record(s, c.username, c.last_post_at or now, cfg)})
+    chans.sort(key=lambda c: (-(c.get("channel_risk") or 0), c["username"]))
     recent = s.query(WatchPost.processed_at, WatchPost.posted_at).filter(WatchPost.mode == "live") \
         .order_by(WatchPost.id.desc()).limit(50).all()
     lags = sorted((a - b).total_seconds() for a, b in recent if a and b)

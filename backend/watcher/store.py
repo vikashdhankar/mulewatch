@@ -3,7 +3,9 @@ from datetime import datetime
 
 from sqlalchemy import func
 
-from app.db import WatchChannel, WatchIdent, WatchPost, get_setting
+from app.db import AlertDecision, WatchChannel, WatchIdent, WatchPost, get_setting
+
+from .pipeline import ChannelStats
 
 
 class SqlHistory:
@@ -27,6 +29,19 @@ class SqlHistory:
 
     def channel_first_seen(self, channel):
         return self.s.query(func.min(WatchPost.posted_at)).filter(WatchPost.channel == channel).scalar()
+
+    def channel_stats(self, channel, since, until):
+        rows = self.s.query(WatchPost.prob, WatchPost.category, WatchPost.post_id).filter(
+            WatchPost.channel == channel, WatchPost.posted_at >= since, WatchPost.posted_at <= until).all()
+        cases = [pid for _, _, pid in rows if pid]
+        latest = {}
+        if cases:
+            for pid, dec in self.s.query(AlertDecision.post_id, AlertDecision.decision).filter(
+                    AlertDecision.post_id.in_(cases)).order_by(AlertDecision.id):
+                latest[pid] = dec
+        return ChannelStats(posts=len(rows), fraud_posts=sum(1 for p, _, _ in rows if (p or 0) >= 0.5),
+                            confirmed=sum(1 for d in latest.values() if d == "confirm"),
+                            false_alarms=sum(1 for d in latest.values() if d == "false_alarm"))
 
 
 def seen(session, uid: str) -> bool:

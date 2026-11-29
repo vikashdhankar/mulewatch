@@ -117,11 +117,12 @@ def test_cue_words_prefer_phrases():
 def test_risk_score_formula():
     sig = Signals(new_keys=("PHONE:1",), places=("Jaipur",), burst=True, cross_channel=("PHONE:1",))
     score, parts = risk_score(cls("account_sale", 0.9), sig, RISK)
-    assert parts == {"model": 54.0, "new_identifier": 15, "rajasthan_place": 10, "burst": 10, "cross_channel": 5}
+    assert parts == {"model": 54.0, "new_identifier": 15, "rajasthan_place": 10, "burst": 10, "cross_channel": 5,
+                     "channel": 0.0}
     assert score == 94.0
     assert risk_score(cls("usdt_p2p", 0.5), Signals(), RISK) == (21.0, {"model": 21.0, "new_identifier": 0,
                                                                         "rajasthan_place": 0, "burst": 0,
-                                                                        "cross_channel": 0})
+                                                                        "cross_channel": 0, "channel": 0.0})
     assert risk_score(cls("crypto_investment_scam", 1.0), Signals(), RISK)[0] == 54.0
     assert risk_score(cls("task_job_scam", 1.0), Signals(), RISK)[0] == 54.0
     assert risk_score(cls("payout_mule", 1.0), Signals(), RISK)[0] == 60.0
@@ -258,3 +259,25 @@ def test_cues_are_shown_as_written_in_the_post():
     assert as_written(text, "kit full") == ""
     words = cues(text, "unrelated", ["एट एम", "phone", "full kit", "स थ"], 6)
     assert "एटीएम" in words and "Full kit" in words and "स थ" not in words and "PHONE" not in words
+
+
+def test_channel_risk_needs_history_and_follows_decisions():
+    from watcher.pipeline import ChannelStats, channel_risk
+    ccfg = RISK["channel"]
+    assert channel_risk(ChannelStats(posts=3, fraud_posts=3), ccfg) == 0.0            # too little history
+    bad = channel_risk(ChannelStats(posts=40, fraud_posts=36), ccfg)
+    mild = channel_risk(ChannelStats(posts=40, fraud_posts=4), ccfg)
+    assert bad > 0.8 and mild < 0.15
+    assert channel_risk(ChannelStats(posts=40, fraud_posts=36, false_alarms=10), ccfg) < bad   # officers disagreed
+    assert channel_risk(ChannelStats(posts=10, fraud_posts=3, confirmed=5), ccfg) > \
+        channel_risk(ChannelStats(posts=10, fraud_posts=3), ccfg)
+
+
+def test_channel_part_only_for_fraud_posts_and_scaled_by_p():
+    from watcher.pipeline import ChannelStats
+    sig = Signals(channel=ChannelStats(posts=40, fraud_posts=36), channel_risk=0.9)
+    w = RISK["weights"]["channel"]
+    _, parts = risk_score(cls("usdt_p2p", 0.8), sig, RISK)
+    assert parts["channel"] == round(w * 0.9 * 0.8, 2)
+    assert risk_score(cls("unrelated", 0.2), sig, RISK)[1]["channel"] == 0       # a greeting in a bad channel
+    assert any("Channel record: 36 of its 40" in r for r in reasons(cls("usdt_p2p", 0.8), sig, parts))
