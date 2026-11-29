@@ -235,6 +235,11 @@ export function EvidencePanel({ pid, info }) {
         ))}</div>
       ) : <p className="muted small">{t("Captured before evidence capture was added. The record hash is still below.")}</p>}
       {!info.screenshots?.screenshots && <p className="muted small">{t("Full-page screenshots are off:")} {info.screenshots?.error ? t(info.screenshots.error) : t("install Playwright to turn them on")}</p>}
+      {info.telegram_capture && !info.evidence.some((f) => f.kind === "capture log") && (
+        <p className="muted small">{info.telegram_capture.error
+          ? <>{t("Telegram capture is waiting:")} {info.telegram_capture.error}</>
+          : t("The screenshot, public page, photos and channel record of this Telegram post are being captured (within a few minutes).")}</p>
+      )}
       {can(me, "IO") && (
         <div className="ev-actions">
           <button className="btn" disabled={busy} onClick={pack}><Icon name="download" /> {t("Evidence pack (ZIP)")}</button>

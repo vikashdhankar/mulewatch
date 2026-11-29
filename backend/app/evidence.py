@@ -19,7 +19,7 @@ import zipfile
 from datetime import datetime, timedelta
 
 from . import audit
-from .config import DATA_DIR, LEVEL_RANK
+from .config import DATA_DIR, LEVEL_RANK, forum_headers
 from .db import AuditLog, EvidenceFile, Post, SessionLocal
 
 EVIDENCE_DIR = DATA_DIR / "evidence"
@@ -187,6 +187,8 @@ def _shoot(ctx, pid: int):
             return
         url = post.url
     page = ctx.new_page()
+    if forum_headers(url):          # the forum's password / access headers, only on requests to the forum itself
+        page.route("**/*", lambda route, req: route.continue_(headers={**req.headers, **forum_headers(req.url)}))
     try:
         page.goto(url, wait_until="networkidle", timeout=20000)
         when = datetime.utcnow()

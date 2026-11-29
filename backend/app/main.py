@@ -13,8 +13,8 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image as PILImage
 from sqlalchemy import func
 
-from . import (audit, auth, bulk, crawler, discovery, evidence, llm, masking, police_api, reportbot, watcher_api,
-               workflow)
+from . import (audit, auth, bulk, crawler, discovery, evidence, llm, masking, police_api, reportbot, tgevidence,
+               watcher_api, workflow)
 from .alerts import telegram_enabled
 from .auth import can, current_user, ip_of, require
 from .config import LEVEL_RANK, MEDIA_DIR, ROOT_DIR
@@ -59,6 +59,7 @@ def startup():
     workflow.start()
     bulk.start()            # carries on with any list left unfinished when the app stopped
     discovery.start()       # searches the web for new ads on a schedule
+    tgevidence.start()      # screenshot, page, media and channel record of flagged Telegram posts
 
 
 # ----------------------------------------------------------------------------- serializers
