@@ -1,0 +1,22 @@
+<View>
+  <Header value="Post (phone numbers, UPI IDs, accounts, links and @usernames are masked)"/>
+  <Text name="text" value="$text"/>
+  <Header value="Text read from the image (OCR, may be noisy; empty if none)" size="5"/>
+  <Text name="ocr_text" value="$ocr_text"/>
+  <Header value="Label"/>
+  <Choices name="label" toName="text" choice="single-radio" required="true" showInline="false">
+    <Choice value="payout_mule" hint="recruits people/accounts to receive and pass on money: &quot;payout&quot;/&quot;pay-in&quot; work, gaming or betting settlement, commission per transaction, &quot;current/savings/corporate account chahiye/wanted&quot;, renting one's own bank account, &quot;INR payout, USDT payout&quot;, fund/&quot;chalu khata&quot; rotation, cyber/&quot;fraud fund&quot; handling"/>
+    <Choice value="account_sale" hint="sells or rents out bank accounts, account kits (passbook, ATM card, net banking, SIM), ready KYC accounts, debit/credit cards, SIMs"/>
+    <Choice value="usdt_p2p" hint='buys/sells USDT or other crypto for rupees person-to-person: rates ("Cash 102, CDM 103"), "USDT available", F2F/cash deal, P2P, Binance P2P merchant ads, "we buy USDT"'/>
+    <Choice value="crypto_investment_scam" hint='promises guaranteed / daily / fixed profit from crypto, forex, trading, "investment plan", doubling money, signals with sure profit'/>
+    <Choice value="task_job_scam" hint='part-time / work-from-home / "daily earning" offers that are not a real employer: like-and-subscribe or review tasks, prepaid tasks, "earn 3000-5000 daily from mobile", typing/data-entry with registration fee, "Telegram task", vague job with payment in advance or via DM only'/>
+    <Choice value="legit_finance" hint="ordinary legitimate finance content: market news, bank/RBI/SEBI updates, investment education, demat account promotion by a real broker"/>
+    <Choice value="unrelated" hint="everything else: genuine job vacancies (government recruitment, a named company/shop with a real job, address, interview, salary per month, admit cards, results, exam news), greetings, festival wishes, memes, channel admin notes, fraud-awareness or warning posts, empty or unreadable posts"/>
+  </Choices>
+  <Header value="How sure are you?" size="5"/>
+  <Choices name="sure" toName="text" choice="single-radio" required="true" showInline="true">
+    <Choice value="sure"/>
+    <Choice value="borderline"/>
+  </Choices>
+  <TextArea name="notes" toName="text" maxSubmissions="1" rows="2" placeholder="Optional: why this was hard to label"/>
+</View>

@@ -1,0 +1,7 @@
+[Unit]
+Description=MuleWatch evidence vault (write-once copy of evidence, daily database copy)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mulewatch-evidence-vault
+Nice=10

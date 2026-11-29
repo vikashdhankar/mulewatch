@@ -235,6 +235,19 @@ export function EvidencePanel({ pid, info }) {
         ))}</div>
       ) : <p className="muted small">{t("Captured before evidence capture was added. The record hash is still below.")}</p>}
       {!info.screenshots?.screenshots && <p className="muted small">{t("Full-page screenshots are off:")} {info.screenshots?.error ? t(info.screenshots.error) : t("install Playwright to turn them on")}</p>}
+      {info.online && (info.online.gone_at
+        ? <p className="small"><span className="chip chip-td">{t("Removed from Telegram")}</span> {t("Found missing {when} IST. The removal record is in the evidence above.", { when: istTime(info.online.gone_at) })}</p>
+        : info.online.last_seen && <p className="small"><span className="chip chip-ok">{t("Still online")}</span> {t("Last seen on Telegram {when} IST; checked again every 6 hours.", { when: istTime(info.online.last_seen) })}</p>)}
+      {(() => {
+        const tokens = info.evidence.filter((f) => f.kind === "timestamp token");
+        if (tokens.length) return <p className="muted small">{t("Independently time-stamped {n}×. Latest:", { n: tokens.length })} {tokens[tokens.length - 1].note}</p>;
+        return info.timestamps?.enabled ? <p className="muted small">{t("An independent time-stamp is added a few minutes after the evidence is complete.")}</p> : null;
+      })()}
+      {info.telegram_capture && !info.evidence.some((f) => f.kind === "capture log") && (
+        <p className="muted small">{info.telegram_capture.error
+          ? <>{t("Telegram capture is waiting:")} {info.telegram_capture.error}</>
+          : t("The screenshot, public page, photos and channel record of this Telegram post are being captured (within a few minutes).")}</p>
+      )}
       {can(me, "IO") && (
         <div className="ev-actions">
           <button className="btn" disabled={busy} onClick={pack}><Icon name="download" /> {t("Evidence pack (ZIP)")}</button>

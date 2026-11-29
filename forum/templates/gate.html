@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Password · {{ SITE_NAME }}{% endblock %}
+{% block main %}
+<div class="card auth">
+  <h1>{{ SITE_NAME }} is private</h1>
+  <p class="muted">This demo forum is open only to invited reviewers. Enter the site password to continue.</p>
+  {% if error %}<div class="error">{{ error }}</div>{% endif %}
+  <form method="post" action="/gate">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label>Site password<input name="password" type="password" required autocomplete="current-password" autofocus></label>
+    <button class="btn btn-primary wide">Enter</button>
+  </form>
+</div>
+{% endblock %}
+{% block side %}{% endblock %}

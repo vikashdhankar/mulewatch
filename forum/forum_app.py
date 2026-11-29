@@ -15,6 +15,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlencode
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -28,6 +29,10 @@ UPLOADS.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA / "charcha.db"
 MOD_TOKEN = os.getenv("FORUM_MOD_TOKEN", "")  # no default: moderation API is off until a token is set
 SITE_NAME = os.getenv("FORUM_NAME", "Charcha")
+# Optional site password: every page asks for it once (a cookie remembers it for 30 days). Off when unset,
+# e.g. with ./run.sh --local-forum. Crawlers such as MuleWatch send it as the X-Charcha-Key header instead.
+VIEW_PASSWORD = os.getenv("CHARCHA_VIEW_PASSWORD", "")
+GATE_COOKIE = "charcha_gate"
 
 app = FastAPI(title="Charcha forum", docs_url=None, redoc_url=None)
 
@@ -38,6 +43,58 @@ async def no_index(request, call_next):
     response = await call_next(request)
     response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
     return response
+
+
+def _gate_value() -> str:
+    # changes when the password changes, so old cookies stop working
+    return hashlib.sha256(("charcha-gate:" + VIEW_PASSWORD).encode()).hexdigest()
+
+
+def _gate_passed(request) -> bool:
+    if not VIEW_PASSWORD:
+        return True
+    path = request.url.path
+    if path in ("/gate", "/robots.txt") or path.startswith(("/static/", "/api/moderation/")):  # moderation: own token
+        return True
+    if secrets.compare_digest(request.headers.get("x-charcha-key", ""), VIEW_PASSWORD):
+        return True
+    return secrets.compare_digest(request.cookies.get(GATE_COOKIE, ""), _gate_value())
+
+
+@app.middleware("http")
+async def site_password(request, call_next):
+    if _gate_passed(request):
+        response = await call_next(request)
+    elif request.method == "GET" and not request.url.path.startswith("/uploads/"):
+        nxt = request.url.path + (("?" + request.url.query) if request.url.query else "")
+        response = RedirectResponse("/gate?" + urlencode({"next": nxt}), status_code=303)
+    else:
+        response = HTMLResponse("Password required", status_code=401)
+    if VIEW_PASSWORD and not request.url.path.startswith("/static/"):
+        # a CDN in front (Cloudflare caches .png/.jpg by default) must not hand gated pages or images to anyone
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+class HeadAsGet:
+    """Answer HEAD like GET without a body, so `curl -I` and uptime checks get 200 instead of 405."""
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "HEAD":
+            return await self.inner(scope, receive, send)
+
+        async def send_headers_only(message):
+            if message["type"] == "http.response.body":
+                if not message.get("more_body"):
+                    await send({"type": "http.response.body", "body": b""})
+                return
+            await send(message)
+        await self.inner({**scope, "method": "GET"}, receive, send_headers_only)
+
+
+app.add_middleware(HeadAsGet)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 app.mount("/uploads", StaticFiles(directory=UPLOADS), name="uploads")
 templates = Jinja2Templates(directory=BASE / "templates")
@@ -231,6 +288,28 @@ def post_page(request: Request, pid: int):
 
 
 # ----------------------------------------------------------------------------- auth
+
+def _safe_next(nxt: str) -> str:
+    return nxt if nxt.startswith("/") and not nxt.startswith("//") else "/"
+
+
+@app.get("/gate", response_class=HTMLResponse)
+def gate_page(request: Request, next: str = "/", error: str = ""):
+    return templates.TemplateResponse(request, "gate.html", {"next": _safe_next(next), "error": error, "user": None})
+
+
+@app.post("/gate")
+def gate(request: Request, password: str = Form(...), next: str = Form("/")):
+    nxt = _safe_next(next)
+    if not VIEW_PASSWORD:
+        return RedirectResponse(nxt, status_code=303)
+    if not secrets.compare_digest(password.strip(), VIEW_PASSWORD):
+        return RedirectResponse("/gate?" + urlencode({"next": nxt, "error": "Wrong password"}), status_code=303)
+    r = RedirectResponse(nxt, status_code=303)
+    r.set_cookie(GATE_COOKIE, _gate_value(), max_age=30 * 24 * 3600, httponly=True, samesite="lax",
+                 secure=request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https")
+    return r
+
 
 @app.get("/login", response_class=HTMLResponse)
 def login_page(request: Request, next: str = "/", error: str = ""):
