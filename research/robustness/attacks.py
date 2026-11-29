@@ -26,7 +26,7 @@ from common.io import iter_jsonl, write_jsonl
 from common.labels import SUSPICIOUS
 from common.results import RESULTS_DIR, write_table
 
-_PLACEHOLDER = re.compile(r"(\[(?:PHONE|UPI|ACCOUNT|CARD|ID|EMAIL|URL|HANDLE|IMAGE TEXT)\])")
+_PLACEHOLDER = re.compile(r"(\[(?:PHONE|UPI|ACCOUNT|CARD|ID|EMAIL|URL|HANDLE|WALLET|IMAGE TEXT)\])")
 _DEV = re.compile(r"[ऀ-ॿ]")
 # a word: letters plus Devanagari vowel signs, virama and nukta (which \w alone splits words on)
 WORD = re.compile(r"(?:[^\W\d_]|[\u0900-\u0963\u0971-\u097F\u200c\u200d])+")

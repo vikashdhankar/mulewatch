@@ -11,6 +11,7 @@ Masked (placeholder in the text -> type in `entities`):
     [EMAIL]    e-mail addresses
     [URL]      links and bare domains (short links included)
     [HANDLE]   @usernames and t.me/<username> links (the same seller written either way links up)
+    [WALLET]   crypto wallet addresses: TRC20 (USDT on Tron, T...), Ethereum/BEP20 (0x...), Bitcoin (bc1...)
 
 Not masked: IFSC codes (they name a bank branch, not a person), prices, the payment app of a UPI ID
 (kept as `meta.psp`), and the domain of a link or e-mail (kept as `meta.domain`).
@@ -31,7 +32,7 @@ from dataclasses import dataclass, field
 from common.io import iter_jsonl, load_env, write_jsonl
 from common.lang import detect_language
 
-REDACTION_VERSION = 1
+REDACTION_VERSION = 2
 
 # Devanagari, Arabic-Indic and full-width digits -> ASCII, one character for one (offsets stay valid)
 _DIGITS = str.maketrans({**{chr(0x0966 + i): str(i) for i in range(10)},
@@ -44,6 +45,7 @@ _TLDS = ("com|in|net|org|io|me|ly|co|xyz|link|app|site|online|info|gy|gd|cc|to|t
 _SEP = r"[ \-.]"          # one separator between digit groups (no newlines)
 
 RX = {
+    "wallet": re.compile(r"(?<![A-Za-z0-9])(T[1-9A-HJ-NP-Za-km-z]{33}|0x[a-fA-F0-9]{40}|bc1[a-z0-9]{25,59})(?![A-Za-z0-9])"),
     "whatsapp": re.compile(r"(?:https?://)?(?:www\.)?(?:wa\.me/|api\.whatsapp\.com/send/?\?phone=)\+?(\d{10,13})\S*", re.I),
     "tme": re.compile(r"(?:https?://)?(?:www\.)?(?:t|telegram)\.me/(?:s/)?(?!joinchat\b)([A-Za-z][A-Za-z0-9_]{3,31})(?:/\d+)?(?![\w/+])", re.I),
     "email": re.compile(r"(?<![\w.+\-])[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}(?![\w@])"),
@@ -62,7 +64,8 @@ RX = {
     "account": re.compile(r"(?<!\d)\d(?:[ \-]?\d){8,17}(?!\d)"),
 }
 
-PLACEHOLDER = {t: f"[{t}]" for t in ("PHONE", "UPI", "ACCOUNT", "CARD", "ID", "EMAIL", "URL", "HANDLE")}
+PLACEHOLDER = {t: f"[{t}]" for t in ("PHONE", "UPI", "ACCOUNT", "CARD", "ID", "EMAIL", "URL", "HANDLE",
+                                          "WALLET")}
 
 
 @dataclass
@@ -139,6 +142,10 @@ class Redactor:
             add("PHONE", m.start(), m.end(), _norm_phone(m.group(1)), via="whatsapp_link")
         for m in RX["tme"].finditer(t):
             add("HANDLE", m.start(), m.end(), m.group(1).lower(), via="t.me")
+        for m in RX["wallet"].finditer(t):
+            w = m.group(1)
+            chain = "trc20" if w[0] == "T" else "evm" if w.startswith("0x") else "btc"
+            add("WALLET", m.start(1), m.end(1), w.lower() if chain == "evm" else w, chain=chain)
         for m in RX["email"].finditer(t):
             add("EMAIL", m.start(), m.end(), m.group(0).lower(), domain=m.group(0).split("@")[1].lower())
         for m in RX["url"].finditer(t):

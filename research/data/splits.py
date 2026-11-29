@@ -51,7 +51,7 @@ def join(posts: list[dict], gold: list[dict]) -> list[dict]:
 
 # ----------------------------------------------------------------------------- leakage
 
-_PLACEHOLDER = re.compile(r"\[(?:PHONE|UPI|ACCOUNT|CARD|ID|EMAIL|URL|HANDLE)\]")
+_PLACEHOLDER = re.compile(r"\[(?:PHONE|UPI|ACCOUNT|CARD|ID|EMAIL|URL|HANDLE|WALLET)\]")
 
 
 def text_key(ex: dict) -> str:

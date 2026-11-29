@@ -167,3 +167,15 @@ def test_cli_dedupes_and_writes_private_file(tmp_path, monkeypatch):
     rows = [json.loads(line) for line in out.read_text().splitlines()]
     assert len(rows) == 1 and rows[0]["text"] == "call [PHONE]"
     assert stat.S_IMODE(os.stat(out).st_mode) == 0o600
+
+
+def test_crypto_wallets_masked_and_linked(red):
+    trc = "TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE"
+    evm = "0x52908400098527886E0F7030069857D2E4169EE7"
+    text = f"USDT TRC20 address {trc} or BEP20 {evm}, payout same day"
+    masked, recs = red.redact(text)
+    assert trc not in masked and evm not in masked and masked.count("[WALLET]") == 2
+    assert {r["meta"]["chain"] for r in recs if r["type"] == "WALLET"} == {"trc20", "evm"}
+    _, again = red.redact(f"send to {evm.lower()}")              # EVM case doesn't matter: same wallet
+    assert again[0]["hash"] == [r for r in recs if r["meta"]["chain"] == "evm"][0]["hash"]
+    assert red.redact("order T12345 delivered")[1] == []          # short codes are not wallets
