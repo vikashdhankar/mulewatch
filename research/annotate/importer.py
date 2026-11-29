@@ -28,8 +28,12 @@ def _annotator(ann: dict, task: dict, id_map: dict) -> str:
     return who or task.get("data", {}).get("assigned_to", "unknown")
 
 
-def parse_export(tasks: list[dict], id_map: dict | None = None) -> list[dict]:
-    """One row per (task, annotation). Cancelled/skipped annotations are dropped."""
+def parse_export(tasks: list[dict], id_map: dict | None = None, classes: list[str] = CLASSES,
+                 id_key: str = "post_id", annotator: str | None = None) -> list[dict]:
+    """One row per (task, annotation). Cancelled/skipped annotations are dropped.
+
+    `classes` and `id_key` select the label scheme and the task field that identifies the item (the human gold
+    projects use GUIDELINE_CLASSES and `item_id`). `annotator` names every row, for one-project-per-annotator."""
     id_map = id_map or {}
     rows = []
     for task in tasks:
@@ -37,13 +41,15 @@ def parse_export(tasks: list[dict], id_map: dict | None = None) -> list[dict]:
         for ann in task.get("annotations", []):
             if ann.get("was_cancelled"):
                 continue
-            row = {"post_id": data.get("post_id"), "annotator": _annotator(ann, task, id_map), "label": None,
+            row = {"post_id": data.get(id_key), "annotator": annotator or _annotator(ann, task, id_map), "label": None,
                    "language": None, "spans": [], "notes": "", "overlap": bool(data.get("overlap")),
                    "batch": data.get("batch"), "lead_time_s": ann.get("lead_time")}
             for r in ann.get("result", []):
                 v = r.get("value", {})
                 if r.get("from_name") == "label" and v.get("choices"):
                     row["label"] = v["choices"][0]
+                elif r.get("from_name") == "sure" and v.get("choices"):
+                    row["sure"] = v["choices"][0] == "sure"
                 elif r.get("from_name") == "language" and v.get("choices"):
                     row["language"] = v["choices"][0]
                 elif r.get("from_name") in ("spans", "ocr_spans") and v.get("labels"):
@@ -54,7 +60,7 @@ def parse_export(tasks: list[dict], id_map: dict | None = None) -> list[dict]:
                     row["notes"] = " ".join(v["text"])
             if row["label"] is None:
                 continue
-            if row["label"] not in CLASSES:
+            if row["label"] not in classes:
                 raise ValueError(f"unknown class {row['label']!r} in task {task.get('id')}")
             rows.append(row)
     return rows

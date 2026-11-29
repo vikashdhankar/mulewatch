@@ -131,6 +131,29 @@ writes `gold.jsonl` (labels both annotators agreed on, single-annotated labels, 
 (`--adjudicated post_id,label`). Agreement tables: Cohen's kappa over the 7 classes and over suspicious
 vs not, per-class kappa, observed agreement, exact-match span F1, and a confusion matrix.
 
+**3a. Human gold study (real posts).** The labels in `store/annotations/gold.jsonl` were made by Claude models,
+not people (see `store/annotations/PROVENANCE.md`): treat them as silver. Human gold comes from two annotators
+labelling the same stratified sample independently, with the 7 labels of `annotate/GUIDELINE.md` (a committed copy
+of `store/annotations/realposts/GUIDELINE.md`):
+
+```bash
+python -m annotate.gold_sample draw --n 1000                      # -> store/annotations/human_gold/v1/
+python -m annotate.gold_sample create-projects --only A           # Label Studio project for A (then B)
+python -m annotate.agreement --gold-sample store/annotations/human_gold/v1 --a export_A.json --b export_B.json
+#   fill adjudicated_label (+ adjudicator, reason) in human_gold/v1/adjudication.csv, then:
+python -m annotate.gold_sample finalize                           # -> gold_items.jsonl, gold_posts.jsonl
+```
+
+The unit is a group of identical posts (`realposts/groups.json`). Groups are stratified by primary channel x
+silver label x silver `sure`; within a stratum they are drawn systematically in month order, so the sample covers
+the whole time range. Every silver label with at most 150 groups is taken whole, `sure=false` strata get 1.5x their
+share, and each item keeps its inclusion weight (`manifest.jsonl`) for population estimates. Annotators see only
+the redacted text and OCR text: no channel, date, post id or model label; A and B get the items in different
+orders. Agreement: Cohen's kappa over 7 classes and fraud vs not with bootstrap 95% CIs, per-class kappa and the
+A x B confusion matrix (`results/human_gold_*`). `adjudication.csv` lists every disagreement (fraud-vs-not splits
+first) and every item only one annotator labelled, without any model label; a filled-in sheet is never
+overwritten.
+
 **4. Split.**
 
 ```bash

@@ -1,4 +1,4 @@
-"""Minimal Label Studio REST client (push tasks, pull a project's JSON export).
+"""Minimal Label Studio REST client (create a project, push tasks, pull a project's JSON export).
 
 LABEL_STUDIO_URL and LABEL_STUDIO_API_KEY come from research/.env. Legacy tokens use the "Token"
 scheme; set LABEL_STUDIO_AUTH_SCHEME=Bearer for personal access tokens.
@@ -19,6 +19,14 @@ def _session():
     s = requests.Session()
     s.headers["Authorization"] = f"{os.environ.get('LABEL_STUDIO_AUTH_SCHEME', 'Token')} {key}"
     return url, s
+
+
+def create_project(spec: dict) -> int:
+    """Create a project from a dict of Label Studio project fields; returns its id."""
+    url, s = _session()
+    r = s.post(f"{url}/api/projects", json=spec, timeout=60)
+    r.raise_for_status()
+    return r.json()["id"]
 
 
 def push_tasks(project_id: int, tasks: list[dict]) -> dict:

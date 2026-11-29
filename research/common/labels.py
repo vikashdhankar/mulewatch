@@ -30,3 +30,16 @@ SPAN_LABELS = ["price", "bank", "account_type", "contact", "upi"]
 LANGUAGES = ["en", "hi", "hinglish", "mixed"]
 
 SUSPICIOUS = [c for c in CLASSES if c not in ("awareness", "benign")]
+
+# The scheme of store/annotations/realposts/GUIDELINE.md, used for the real-post silver labels and the human
+# gold study (annotate/gold_sample.py). Order = severity order of the guideline's rule 4, then the rest.
+GUIDELINE_CLASSES = [
+    "payout_mule",             # recruits people/accounts to receive and pass on money (payout / pay-in work)
+    "account_sale",            # sells or rents bank accounts, account kits, cards, SIMs
+    "crypto_investment_scam",  # guaranteed / daily profit from crypto, forex, trading
+    "task_job_scam",           # task / work-from-home offers with scam markers
+    "usdt_p2p",                # person-to-person USDT for rupees (rate cards, "USDT available")
+    "legit_finance",           # ordinary legitimate finance content
+    "unrelated",               # everything else, including genuine jobs and fraud-awareness posts
+]
+GUIDELINE_FRAUD = GUIDELINE_CLASSES[:5]
