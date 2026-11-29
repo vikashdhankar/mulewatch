@@ -149,9 +149,11 @@ The VPS runs three systemd services behind CyberPanel/OpenLiteSpeed (which proxi
 | https://atmlens.openhippo.in | `atmlens` | 8010 |
 
 All three bind to `127.0.0.1` only, so no firewall ports need opening, and every response carries `X-Robots-Tag: noindex`.
-The server's own MuleWatch watches the forum locally (`FORUM_URL=http://127.0.0.1:8100`), so Cloudflare Access does not affect it.
-A **laptop** MuleWatch uses `FORUM_URL=https://charcha.openhippo.in` and passes Access with a Cloudflare service token in
-`FORUM_HEADERS` (see `.env.example`); the headers go only to the forum's address. Operations, backups and rollback:
+The forum can ask visitors for a site password: set `CHARCHA_VIEW_PASSWORD` in the forum's environment (unset: open).
+A visitor enters it once (remembered for 30 days); `robots.txt`, the stylesheet and the moderation API (own token) stay open.
+A MuleWatch that watches the forum sends the password as the `X-Charcha-Key` header in `FORUM_HEADERS` (see
+`.env.example`), and the headers go only to the forum's address. The server's own MuleWatch watches the forum locally
+(`FORUM_URL=http://127.0.0.1:8100`); a **laptop** MuleWatch uses `FORUM_URL=https://charcha.openhippo.in`. Operations, backups and rollback:
 [`deploy/new-vps/README.md`](deploy/new-vps/README.md#charcha-forum-operations).
 
 * Fresh install on a new server: see [`deploy/new-vps/README.md`](deploy/new-vps/README.md).
